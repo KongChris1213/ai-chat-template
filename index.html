@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Chat Widget</title>
+  <script src="kunde-info.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #1a1a1a;
+      min-height: 100vh;
+    }
+    .demo-label {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      background: #333; color: #aaa; font-size: 12px;
+      padding: 6px 14px; border-radius: 20px; pointer-events: none; z-index: 99999;
+    }
+    #chat-launcher {
+      position: fixed; bottom: 24px; right: 24px;
+      width: 60px; height: 60px; border-radius: 50%;
+      border: none; cursor: pointer;
+      box-shadow: 0 4px 20px rgba(0,0,0,.4);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; transition: transform .2s; z-index: 9999;
+    }
+    #chat-launcher:hover { transform: scale(1.1); }
+    #chat-window {
+      position: fixed; bottom: 96px; right: 24px;
+      width: 360px; max-height: 560px;
+      background: #1e1e1e; border-radius: 16px;
+      box-shadow: 0 8px 40px rgba(0,0,0,.6);
+      display: flex; flex-direction: column; overflow: hidden;
+      z-index: 9998; transform: scale(0); transform-origin: bottom right;
+      transition: transform .25s cubic-bezier(.34,1.56,.64,1);
+    }
+    #chat-window.open { transform: scale(1); }
+    .chat-header {
+      background: linear-gradient(135deg, #111 0%, #2a2a2a 100%);
+      padding: 16px 18px; display: flex; align-items: center;
+      gap: 12px; border-bottom: 1px solid #333;
+    }
+    .chat-avatar {
+      width: 42px; height: 42px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px; flex-shrink: 0;
+    }
+    .chat-header-text h3 { color: #fff; font-size: 15px; font-weight: 600; }
+    .chat-header-text span { color: #4caf50; font-size: 12px; }
+    .chat-header-text span::before { content: '● '; font-size: 10px; }
+    #chat-messages {
+      flex: 1; overflow-y: auto; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px;
+      scrollbar-width: thin; scrollbar-color: #444 transparent;
+    }
+    .msg {
+      max-width: 82%; padding: 10px 14px; border-radius: 14px;
+      font-size: 14px; line-height: 1.5; animation: fadeUp .2s ease;
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .msg.bot { background: #2a2a2a; color: #e0e0e0; border-bottom-left-radius: 4px; align-self: flex-start; }
+    .msg.user { color: #111; font-weight: 500; border-bottom-right-radius: 4px; align-self: flex-end; }
+    #quick-replies { padding: 8px 16px 4px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .qr-btn {
+      background: transparent; border-radius: 20px;
+      padding: 5px 12px; font-size: 12px; cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    .chat-input-row {
+      display: flex; padding: 12px 16px; gap: 8px; border-top: 1px solid #2f2f2f;
+    }
+    #chat-input {
+      flex: 1; background: #2a2a2a; border: 1px solid #3a3a3a;
+      border-radius: 20px; padding: 9px 14px; color: #fff;
+      font-size: 14px; outline: none; transition: border-color .15s;
+    }
+    #chat-input::placeholder { color: #666; }
+    #send-btn {
+      width: 38px; height: 38px; border-radius: 50%;
+      border: none; cursor: pointer; font-size: 16px;
+      display: flex; align-items: center; justify-content: center;
+      transition: background .15s; flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+<div class="demo-label" id="demo-label">✂️ Chat Widget Preview</div>
+<button id="chat-launcher">💬</button>
+<div id="chat-window">
+  <div class="chat-header">
+    <div class="chat-avatar" id="header-avatar">💬</div>
+    <div class="chat-header-text">
+      <h3 id="header-navn">Indlæser...</h3>
+      <span>Online nu</span>
+    </div>
+  </div>
+  <div id="chat-messages"></div>
+  <div id="quick-replies"></div>
+  <div class="chat-input-row">
+    <input id="chat-input" type="text" placeholder="Skriv din besked…" autocomplete="off"/>
+    <button id="send-btn" aria-label="Send">➤</button>
+  </div>
+</div>
+
+<script>
+  // ── Hent kundedata & sæt farver ───────────────────────────
+  const K = KUNDE;
+  const farve = K.farve || '#c9a84c';
+  document.documentElement.style.setProperty('--primary', farve);
+  document.getElementById('chat-launcher').style.background = farve;
+  document.getElementById('send-btn').style.background = farve;
+  document.getElementById('header-avatar').style.background = farve;
+  document.getElementById('header-navn').textContent = K.navn;
+  document.getElementById('demo-label').textContent = '✂️ ' + K.navn + ' — Chat Widget Preview';
+  document.getElementById('chat-input').style.borderColor = '#3a3a3a';
+
+  // Style qr-knapper med kundefarve
+  document.head.insertAdjacentHTML('beforeend', `<style>
+    .qr-btn { border: 1px solid ${farve}; color: ${farve}; }
+    .qr-btn:hover { background: ${farve}; color: #111; }
+    .msg.user { background: ${farve}; }
+    #chat-input:focus { border-color: ${farve} !important; }
+  </style>`);
+
+  // ── Svar-logik (baseret på kunde-info.js) ────────────────
+  function getReply(input) {
+    const t = input.toLowerCase();
+
+    if (/pris|kost|service|tilbud|hvad kost/i.test(t)) {
+      const liste = K.services.map(s => `• ${s.navn}: <b>${s.pris}</b>`).join('<br>');
+      const tilbud = K.tilbud ? `<br><br>${K.tilbud}` : '';
+      return `Her er vores priser:<br><br>${liste}${tilbud}`;
+    }
+    if (/åbn|lukk|hvornår|tid|lørdag|søndag|mandag|tirsdag|onsdag|torsdag|fredag|weekend/i.test(t)) {
+      const tider = Object.entries(K.åbningstider).map(([d,t]) => `• ${d}: <b>${t}</b>`).join('<br>');
+      return `Vores åbningstider:<br><br>${tider}`;
+    }
+    if (/book|tid|bestil|reservation/i.test(t)) {
+      const link = K.bookingLink ? `<br><br>Book direkte her: <b><a href="${K.bookingLink}" target="_blank" style="color:${farve}">${K.bookingLink}</a></b>` : '';
+      return `Du kan booke en tid på vores hjemmeside: <b>${K.website}</b>${link} ✂️`;
+    }
+    if (/adress|hvor|find|lokation/i.test(t)) {
+      return `Vi holder til på: <b>${K.adresse}</b><br>Find os på <b>${K.website}</b> 📍`;
+    }
+    if (/kontakt|telefon|ring|email|mail/i.test(t)) {
+      const tlf = K.telefon ? `<br>• Telefon: <b>${K.telefon}</b>` : '';
+      const ig  = K.instagram ? `<br>• Instagram: <b>${K.instagram}</b>` : '';
+      return `Kontakt os via:${tlf}<br>• Hjemmeside: <b>${K.website}</b>${ig}`;
+    }
+    if (/instagram|social|følg/i.test(t) && K.instagram) {
+      return `Følg os på Instagram: <b>${K.instagram}</b> 📸`;
+    }
+    if (/om|hvem|hvad er/i.test(t)) {
+      return K.om;
+    }
+    if (/^(hej|hallo|hi|hey|goddag|god morgen)/i.test(t)) {
+      return `Hej! Velkommen til ${K.navn} 👋<br>Hvad kan jeg hjælpe dig med?`;
+    }
+    if (/tak|tusind|super|fedt/i.test(t)) {
+      return `Selv tak! Vi glæder os til at se dig. Er der andet jeg kan hjælpe med? 😊`;
+    }
+    return `Det er jeg ikke helt sikker på — kontakt os direkte på <b>${K.website}</b> eller${K.telefon ? ` ring på <b>${K.telefon}</b>` : ''}, så hjælper vi dig! 😊`;
+  }
+
+  // ── UI ────────────────────────────────────────────────────
+  const launcher = document.getElementById('chat-launcher');
+  const win      = document.getElementById('chat-window');
+  const messages = document.getElementById('chat-messages');
+  const qrArea   = document.getElementById('quick-replies');
+  const input    = document.getElementById('chat-input');
+  const sendBtn  = document.getElementById('send-btn');
+  let opened = false;
+
+  launcher.addEventListener('click', () => {
+    opened = !opened;
+    win.classList.toggle('open', opened);
+    launcher.textContent = opened ? '✕' : '💬';
+    if (opened && messages.children.length === 0) {
+      botMsg(`Hej! Jeg er din virtuelle assistent hos <b>${K.navn}</b> 👋<br>Hvad kan jeg hjælpe dig med i dag?`);
+      renderQR();
+    }
+    if (opened) setTimeout(() => input.focus(), 300);
+  });
+
+  function botMsg(html) {
+    const el = document.createElement('div');
+    el.className = 'msg bot'; el.innerHTML = html;
+    messages.appendChild(el);
+    messages.scrollTop = messages.scrollHeight;
+  }
+  function userMsg(text) {
+    const el = document.createElement('div');
+    el.className = 'msg user'; el.textContent = text;
+    messages.appendChild(el);
+    messages.scrollTop = messages.scrollHeight;
+  }
+  function renderQR() {
+    qrArea.innerHTML = '';
+    (K.hurtigvalg || []).forEach(label => {
+      const btn = document.createElement('button');
+      btn.className = 'qr-btn'; btn.textContent = label;
+      btn.addEventListener('click', () => { qrArea.innerHTML = ''; handleSend(label); });
+      qrArea.appendChild(btn);
+    });
+  }
+  function handleSend(text) {
+    if (!text.trim()) return;
+    userMsg(text); input.value = '';
+    setTimeout(() => botMsg(getReply(text)), 350);
+  }
+  sendBtn.addEventListener('click', () => handleSend(input.value));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') handleSend(input.value); });
+</script>
+</body>
+</html>
